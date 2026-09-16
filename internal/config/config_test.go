@@ -77,13 +77,13 @@ func TestInputFileCeilingAllows1GiB(t *testing.T) {
 	cfg := Default()
 	cfg.Limits.MaxInputFileSize = 1 << 30
 	cfg.Limits.MaxInputTotalSize = 1 << 30
-	cfg.Limits.MaxExtractedFileSize = 256 << 20
+	cfg.Limits.MaxExtractedFileSize = 300 << 20
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("1GiB input per-file limit was rejected: %v", err)
 	}
 	cfg.Limits.MaxExtractedFileSize++
 	if err := cfg.Validate(); err == nil {
-		t.Fatal("extracted per-file limit above 256MiB was accepted")
+		t.Fatal("extracted per-file limit above 300MiB was accepted")
 	}
 	cfg.Limits.MaxExtractedFileSize--
 	cfg.Limits.MaxInputTotalSize = 2 << 30

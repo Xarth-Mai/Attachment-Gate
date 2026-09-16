@@ -18,7 +18,7 @@ import (
 
 const (
 	SchemaVersion        = 1
-	HardMaxFileSize      = ByteSize(256 << 20)
+	HardMaxFileSize      = ByteSize(300 << 20)
 	HardMaxInputFileSize = ByteSize(1 << 30)
 	HardMaxExtracted     = ByteSize(1 << 30)
 	HardMaxFileCount     = 10_000
