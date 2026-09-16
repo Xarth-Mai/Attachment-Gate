@@ -73,17 +73,23 @@ func TestParseByteSize(t *testing.T) {
 	}
 }
 
-func TestPerFileCeilingAllows256MiB(t *testing.T) {
+func TestInputFileCeilingAllows1GiB(t *testing.T) {
 	cfg := Default()
-	cfg.Limits.MaxInputFileSize = 256 << 20
-	cfg.Limits.MaxInputTotalSize = 512 << 20
+	cfg.Limits.MaxInputFileSize = 1 << 30
+	cfg.Limits.MaxInputTotalSize = 1 << 30
 	cfg.Limits.MaxExtractedFileSize = 256 << 20
 	if err := cfg.Validate(); err != nil {
-		t.Fatalf("256MiB per-file limit was rejected: %v", err)
+		t.Fatalf("1GiB input per-file limit was rejected: %v", err)
 	}
+	cfg.Limits.MaxExtractedFileSize++
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("extracted per-file limit above 256MiB was accepted")
+	}
+	cfg.Limits.MaxExtractedFileSize--
+	cfg.Limits.MaxInputTotalSize = 2 << 30
 	cfg.Limits.MaxInputFileSize++
 	if err := cfg.Validate(); err == nil {
-		t.Fatal("per-file limit above 256MiB was accepted")
+		t.Fatal("input per-file limit above 1GiB was accepted")
 	}
 }
 
@@ -92,7 +98,7 @@ func TestValidateRejectsUnsafeConfig(t *testing.T) {
 		"relative root":  func(c *Config) { c.Roots.Quarantine = "relative" },
 		"overlap":        func(c *Config) { c.Roots.Results = c.Roots.Quarantine + "/out" },
 		"zero limit":     func(c *Config) { c.Limits.MaxArchiveEntries = 0 },
-		"file ceiling":   func(c *Config) { c.Limits.MaxInputFileSize = HardMaxFileSize + 1 },
+		"file ceiling":   func(c *Config) { c.Limits.MaxInputFileSize = HardMaxInputFileSize + 1 },
 		"total ceiling":  func(c *Config) { c.Limits.MaxExtractedTotalSize = HardMaxExtracted + 1 },
 		"count ceiling":  func(c *Config) { c.Limits.MaxDiscoveredFiles = HardMaxFileCount + 1 },
 		"socket":         func(c *Config) { c.Malware.Socket = "tcp://127.0.0.1:3310" },

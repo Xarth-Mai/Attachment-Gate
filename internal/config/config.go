@@ -17,11 +17,12 @@ import (
 )
 
 const (
-	SchemaVersion      = 1
-	HardMaxFileSize    = ByteSize(256 << 20)
-	HardMaxExtracted   = ByteSize(1 << 30)
-	HardMaxFileCount   = 10_000
-	maxConfigFileBytes = 1 << 20
+	SchemaVersion        = 1
+	HardMaxFileSize      = ByteSize(256 << 20)
+	HardMaxInputFileSize = ByteSize(1 << 30)
+	HardMaxExtracted     = ByteSize(1 << 30)
+	HardMaxFileCount     = 10_000
+	maxConfigFileBytes   = 1 << 20
 )
 
 // ByteSize is a byte count decoded from values such as 50MiB.
@@ -345,7 +346,10 @@ func (l Limits) validate() error {
 		l.MaxImagePixels == 0 || l.BatchTimeout <= 0 || l.FileScanTimeout <= 0 {
 		return fmt.Errorf("all limits must be finite and greater than zero")
 	}
-	if l.MaxInputFileSize > HardMaxFileSize || l.MaxExtractedFileSize > HardMaxFileSize {
+	if l.MaxInputFileSize > HardMaxInputFileSize {
+		return fmt.Errorf("input per-file limit must not exceed %s", HardMaxInputFileSize)
+	}
+	if l.MaxExtractedFileSize > HardMaxFileSize {
 		return fmt.Errorf("per-file limits must not exceed %s", HardMaxFileSize)
 	}
 	if l.MaxExtractedTotalSize > HardMaxExtracted {
