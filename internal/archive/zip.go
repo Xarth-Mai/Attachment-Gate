@@ -146,13 +146,14 @@ type RejectedEntry struct {
 
 // Stats describes work performed while inspecting or extracting a container.
 type Stats struct {
-	Entries        int
-	Files          int
-	Directories    int
-	DeclaredBytes  int64
-	ExtractedBytes int64
-	Rejected       []RejectedEntry
-	SourcePaths    map[string]string
+	MissingImageCRCs []ImageCRC
+	Entries          int
+	Files            int
+	Directories      int
+	DeclaredBytes    int64
+	ExtractedBytes   int64
+	Rejected         []RejectedEntry
+	SourcePaths      map[string]string
 }
 
 type entry struct {
@@ -173,6 +174,15 @@ type node struct {
 // and relative to freshDest. Any failure after destination creation removes
 // the destination and all partial output.
 func Extract(ctx context.Context, zipPath, freshDest string, limits Limits) (_ []string, stats Stats, err error) {
+	return extract(ctx, zipPath, freshDest, limits, 0)
+}
+
+// ExtractDOCX permits only omitted CRCs on validated, stored Word PNG parts
+func ExtractDOCX(ctx context.Context, zipPath, freshDest string, limits Limits, maxImagePixels uint64) ([]string, Stats, error) {
+	return extract(ctx, zipPath, freshDest, limits, maxImagePixels)
+}
+
+func extract(ctx context.Context, zipPath, freshDest string, limits Limits, maxImagePixels uint64) (_ []string, stats Stats, err error) {
 	if err := validateLimits(limits); err != nil {
 		return nil, Stats{}, err
 	}
@@ -279,6 +289,13 @@ func Extract(ctx context.Context, zipPath, freshDest string, limits Limits) (_ [
 		}
 		extracted += n
 		stats.ExtractedBytes = extracted
+		missingCRC := (copyErr == nil || errors.Is(copyErr, zip.ErrChecksum)) && checksum.Sum32() != item.file.CRC32 && srcCloseErr == nil && outCloseErr == nil &&
+			maxImagePixels > 0 && item.file.CRC32 == 0 && item.file.Method == zip.Store && item.file.Flags&8 == 0 &&
+			n == int64(item.file.UncompressedSize64) && wordPNG(item.file.Name) && validPNG(target, maxImagePixels)
+		if missingCRC {
+			copyErr = nil
+			stats.MissingImageCRCs = append(stats.MissingImageCRCs, ImageCRC{Name: item.file.Name, CRC32: checksum.Sum32()})
+		}
 		if copyErr != nil {
 			if errors.Is(copyErr, zip.ErrFormat) && item.file.UncompressedSize64 >= uint64(allowed) {
 				return nil, stats, coded(CodeLimitExceeded, item.source, errors.New("actual extracted size exceeds limit"))
@@ -291,7 +308,7 @@ func Extract(ctx context.Context, zipPath, freshDest string, limits Limits) (_ [
 		if outCloseErr != nil {
 			return nil, stats, coded(CodeIO, item.name, outCloseErr)
 		}
-		if checksum.Sum32() != item.file.CRC32 {
+		if checksum.Sum32() != item.file.CRC32 && !missingCRC {
 			return nil, stats, coded(CodeChecksum, item.source, zip.ErrChecksum)
 		}
 		files = append(files, item.name)

@@ -53,20 +53,27 @@ type Summary struct {
 }
 
 type File struct {
-	ID           string    `json:"id"`
-	ParentID     *string   `json:"parent_id"`
-	AttachmentID string    `json:"attachment_id"`
-	SourcePath   string    `json:"source_path"`
-	OutputPath   *string   `json:"output_path"`
-	Origin       string    `json:"origin"`
-	Kind         string    `json:"kind"`
-	Size         int64     `json:"size"`
-	SHA256       string    `json:"sha256"`
-	Detected     Detected  `json:"detected"`
-	Decision     string    `json:"decision"`
-	Action       string    `json:"action"`
-	Reason       *Reason   `json:"reason,omitempty"`
-	Warnings     []Warning `json:"warnings"`
+	Normalization *Normalization `json:"normalization,omitempty"`
+	ID            string         `json:"id"`
+	ParentID      *string        `json:"parent_id"`
+	AttachmentID  string         `json:"attachment_id"`
+	SourcePath    string         `json:"source_path"`
+	OutputPath    *string        `json:"output_path"`
+	Origin        string         `json:"origin"`
+	Kind          string         `json:"kind"`
+	Size          int64          `json:"size"`
+	SHA256        string         `json:"sha256"`
+	Detected      Detected       `json:"detected"`
+	Decision      string         `json:"decision"`
+	Action        string         `json:"action"`
+	Reason        *Reason        `json:"reason,omitempty"`
+	Warnings      []Warning      `json:"warnings"`
+}
+
+type Normalization struct {
+	Kind         string `json:"kind"`
+	SourceSHA256 string `json:"source_sha256"`
+	SourceSize   int64  `json:"source_size"`
 }
 
 type Detected struct {

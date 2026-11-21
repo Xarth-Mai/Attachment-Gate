@@ -240,12 +240,16 @@ func (s *scanner) processUpload(ctx context.Context, file *batch.File, scanPath 
 		return nil
 	}
 	if isOOXML(result.Type) {
-		valid, err := s.validateOOXML(ctx, scanPath, documentLimits, &record)
+		readable, valid, err := s.validateOOXML(ctx, scanPath, documentLimits, &record)
 		if err != nil {
 			return err
 		}
 		if !valid {
 			return nil
+		}
+		if readable != scanPath {
+			defer os.Remove(readable)
+			scanPath = readable
 		}
 	}
 
@@ -257,10 +261,14 @@ func (s *scanner) processUpload(ctx context.Context, file *batch.File, scanPath 
 		}
 		return exitError(ExitFilesystem, "cannot copy approved file")
 	}
-	if size != file.Size || digest != file.SHA256 {
+	if size != record.Size || digest != record.SHA256 {
 		return exitError(ExitInput, "input blob changed during scanning")
 	}
-	s.approve(&record, rel, "copied")
+	action := "copied"
+	if record.Normalization != nil {
+		action = "normalized"
+	}
+	s.approve(&record, rel, action)
 	return nil
 }
 
@@ -332,27 +340,60 @@ func (s *scanner) processArchive(ctx context.Context, file *batch.File, scanPath
 	return nil
 }
 
-func (s *scanner) validateOOXML(ctx context.Context, filePath string, limits securezip.Limits, record *manifest.File) (bool, error) {
+func (s *scanner) validateOOXML(ctx context.Context, filePath string, limits securezip.Limits, record *manifest.File) (string, bool, error) {
 	work := filepath.Join(s.staging.Path, ".work-"+record.ID)
-	_, stats, err := securezip.Extract(ctx, filePath, work, limits)
+	var stats securezip.Stats
+	var err error
+	if s.cfg.Archives.AllowDOCXMissingImageCRC && record.Origin == "upload" && record.Detected.Type == string(detect.TypeDocumentDOCX) {
+		_, stats, err = securezip.ExtractDOCX(ctx, filePath, work, limits, s.cfg.Limits.MaxImagePixels)
+	} else {
+		_, stats, err = securezip.Extract(ctx, filePath, work, limits)
+	}
 	s.extractedBytes += stats.ExtractedBytes
 	if err != nil {
 		if fatal := s.archiveFailure(ctx, record, err); fatal != nil {
-			return false, fatal
+			return "", false, fatal
 		}
-		return false, nil
+		return "", false, nil
 	}
 	if len(stats.Rejected) != 0 {
 		if err := os.RemoveAll(work); err != nil {
-			return false, exitError(ExitFilesystem, "cannot remove document validation directory")
+			return "", false, exitError(ExitFilesystem, "cannot remove document validation directory")
 		}
 		s.reject(record, string(stats.Rejected[0].Code))
-		return false, nil
+		return "", false, nil
 	}
 	if err := os.RemoveAll(work); err != nil {
-		return false, exitError(ExitFilesystem, "cannot remove document validation directory")
+		return "", false, exitError(ExitFilesystem, "cannot remove document validation directory")
 	}
-	return true, nil
+	if len(stats.MissingImageCRCs) == 0 {
+		return filePath, true, nil
+	}
+	normalized := filepath.Join(s.staging.Path, ".normalized-"+record.ID+".docx")
+	if err := securezip.NormalizeImageCRCs(ctx, filePath, normalized, record.SHA256, stats.MissingImageCRCs); err != nil {
+		if ctx.Err() != nil {
+			return "", false, contextFailure(ctx)
+		}
+		s.reject(record, string(securezip.CodeChecksum))
+		return "", false, nil
+	}
+	if reason, err := s.scanMalware(ctx, normalized); err != nil {
+		_ = os.Remove(normalized)
+		return "", false, err
+	} else if reason != "" {
+		_ = os.Remove(normalized)
+		s.reject(record, reason)
+		return "", false, nil
+	}
+	digest, size, err := hashFile(ctx, normalized)
+	if err != nil {
+		_ = os.Remove(normalized)
+		return "", false, exitError(ExitFilesystem, "cannot hash normalized document")
+	}
+	record.Normalization = &manifest.Normalization{Kind: "docx-zero-image-crc-v1", SourceSHA256: record.SHA256, SourceSize: record.Size}
+	record.SHA256, record.Size = digest, size
+	record.Warnings = append(record.Warnings, manifest.Warning{Code: "docx_image_crc_normalized"})
+	return normalized, true, nil
 }
 
 func (s *scanner) preflightContainer(ctx context.Context, filePath string, record *manifest.File, countDiscovered bool) (securezip.Limits, securezip.Stats, bool, error) {
@@ -462,7 +503,7 @@ func (s *scanner) processArchiveFile(ctx context.Context, physical, sourceRelati
 		return nil
 	}
 	if isOOXML(result.Type) {
-		valid, err := s.validateOOXML(ctx, physical, documentLimits, &record)
+		_, valid, err := s.validateOOXML(ctx, physical, documentLimits, &record)
 		if err != nil || !valid {
 			return err
 		}

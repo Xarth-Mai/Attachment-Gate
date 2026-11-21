@@ -101,20 +101,21 @@ func TestInputFileCeilingAllows1GiB(t *testing.T) {
 
 func TestValidateRejectsUnsafeConfig(t *testing.T) {
 	tests := map[string]func(*Config){
-		"relative root":  func(c *Config) { c.Roots.Quarantine = "relative" },
-		"overlap":        func(c *Config) { c.Roots.Results = c.Roots.Quarantine + "/out" },
-		"zero limit":     func(c *Config) { c.Limits.MaxArchiveEntries = 0 },
-		"file ceiling":   func(c *Config) { c.Limits.MaxInputFileSize = HardMaxInputFileSize + 1 },
-		"total ceiling":  func(c *Config) { c.Limits.MaxExtractedTotalSize = HardMaxExtracted + 1 },
-		"count ceiling":  func(c *Config) { c.Limits.MaxDiscoveredFiles = HardMaxFileCount + 1 },
-		"socket":         func(c *Config) { c.Malware.Socket = "tcp://127.0.0.1:3310" },
-		"malware off":    func(c *Config) { c.Malware.Enabled, c.Malware.Required = false, false },
-		"stale database": func(c *Config) { c.Malware.MaxDatabaseAge = Duration(73 * time.Hour) },
-		"file mode":      func(c *Config) { c.Output.FileMode = 0o640 },
-		"mode mismatch":  func(c *Config) { c.Output.DirectoryMode = 0o501 },
-		"owner mode":     func(c *Config) { c.Output.FileMode, c.Output.DirectoryMode = 0o040, 0o050 },
-		"timestamps":     func(c *Config) { c.Output.PreserveTimestamps = true },
-		"archive mode":   func(c *Config) { c.Archives.UnsafePath = "allow" },
+		"relative root":                          func(c *Config) { c.Roots.Quarantine = "relative" },
+		"overlap":                                func(c *Config) { c.Roots.Results = c.Roots.Quarantine + "/out" },
+		"zero limit":                             func(c *Config) { c.Limits.MaxArchiveEntries = 0 },
+		"file ceiling":                           func(c *Config) { c.Limits.MaxInputFileSize = HardMaxInputFileSize + 1 },
+		"total ceiling":                          func(c *Config) { c.Limits.MaxExtractedTotalSize = HardMaxExtracted + 1 },
+		"count ceiling":                          func(c *Config) { c.Limits.MaxDiscoveredFiles = HardMaxFileCount + 1 },
+		"socket":                                 func(c *Config) { c.Malware.Socket = "tcp://127.0.0.1:3310" },
+		"malware off":                            func(c *Config) { c.Malware.Enabled, c.Malware.Required = false, false },
+		"normalization without required scanner": func(c *Config) { c.Archives.AllowDOCXMissingImageCRC = true; c.Malware.Required = false },
+		"stale database":                         func(c *Config) { c.Malware.MaxDatabaseAge = Duration(73 * time.Hour) },
+		"file mode":                              func(c *Config) { c.Output.FileMode = 0o640 },
+		"mode mismatch":                          func(c *Config) { c.Output.DirectoryMode = 0o501 },
+		"owner mode":                             func(c *Config) { c.Output.FileMode, c.Output.DirectoryMode = 0o040, 0o050 },
+		"timestamps":                             func(c *Config) { c.Output.PreserveTimestamps = true },
+		"archive mode":                           func(c *Config) { c.Archives.UnsafePath = "allow" },
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {

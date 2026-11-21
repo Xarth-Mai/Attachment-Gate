@@ -677,6 +677,7 @@ func makeDirectoriesWritable(root string) {
 }
 
 type fakeClamd struct {
+	archiveOnly     bool
 	listener        net.Listener
 	wait            sync.WaitGroup
 	needle          []byte
@@ -758,15 +759,15 @@ func (s *fakeClamd) handle(connection net.Conn) {
 		response := "stream: OK\x00"
 		if s.scanError != "" {
 			response = "stream: " + s.scanError + " ERROR\x00"
-		} else if containsMalware(body.Bytes(), s.needle, s.inspectArchives) {
+		} else if containsMalware(body.Bytes(), s.needle, s.inspectArchives, s.archiveOnly) {
 			response = "stream: Test-Signature FOUND\x00"
 		}
 		_, _ = connection.Write([]byte(response))
 	}
 }
 
-func containsMalware(data, needle []byte, inspectArchives bool) bool {
-	if len(needle) != 0 && bytes.Contains(data, needle) {
+func containsMalware(data, needle []byte, inspectArchives, archiveOnly bool) bool {
+	if !archiveOnly && len(needle) != 0 && bytes.Contains(data, needle) {
 		return true
 	}
 	if !inspectArchives {
@@ -777,6 +778,9 @@ func containsMalware(data, needle []byte, inspectArchives bool) bool {
 		return false
 	}
 	for _, entry := range reader.File {
+		if archiveOnly && entry.CRC32 == 0 {
+			continue
+		}
 		file, err := entry.Open()
 		if err != nil {
 			continue

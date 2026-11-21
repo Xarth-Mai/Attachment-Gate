@@ -1,6 +1,6 @@
 # Attachment Gate
 
-Current version: `0.1.11`. Manifest schema: v1.
+Current version: `0.1.12`. Manifest schema: v1.
 
 Attachment Gate is a small Go CLI that turns an untrusted upload batch into a read-only set of approved files plus an auditable JSON manifest. It verifies declared sizes and hashes, detects real file types with libmagic, scans with ClamAV, and safely expands ZIP files.
 
@@ -97,7 +97,11 @@ The shipped profile allows PDF, non-macro DOCX/XLSX/PPTX, UTF-8 or BOM-marked UT
 
 ZIP extraction has independent limits for entries, paths, declared sizes, actual bytes, compression ratio, depth, and time. Files are created with `O_EXCL`, permissions and timestamps are discarded, and the final result is published by atomic rename. Safety ceilings, traversal checks, link rejection, byte limits, and read-only output cannot be disabled by configuration.
 
-This v1 intentionally has no service mode, plugin system, recursive archive support, content rewriting, or document execution.
+The optional `archives.allow_docx_missing_image_crc` setting accepts direct DOCX uploads with omitted (zero) ZIP CRC fields only for stored, fully decodable `word/media/*.png` parts within the image pixel limit. It requires mandatory malware scanning. The approved copy corrects only the local and central CRC fields, then undergoes another complete malware scan; the original upload remains unchanged. Other checksum failures retain the strict policy, including archive members and the default profile.
+
+Such files have `action: "normalized"` and `normalization: {"kind":"docx-zero-image-crc-v1","source_sha256":"...","source_size":123}`. The normal `size` and `sha256` describe approved bytes; normalization binds the original upload. Consumers must validate the receipt and independently prove the permitted byte changes before publishing the copy.
+
+This v1 intentionally has no service mode, plugin system, recursive archive support, document content rewriting, or document execution.
 
 ## License
 

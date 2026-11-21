@@ -94,7 +94,17 @@
           }
         },
         "decision": { "enum": ["approved", "rejected"] },
-        "action": { "enum": ["copied", "expanded", "omitted"] },
+        "action": { "enum": ["copied", "expanded", "omitted", "normalized"] },
+        "normalization": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "source_sha256", "source_size"],
+          "properties": {
+            "kind": { "const": "docx-zero-image-crc-v1" },
+            "source_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "source_size": { "type": "integer", "minimum": 0 }
+          }
+        },
         "reason": {
           "type": "object",
           "additionalProperties": false,
@@ -130,11 +140,19 @@
       },
       "allOf": [
         {
+          "if": { "properties": { "action": { "const": "normalized" } }, "required": ["action"] },
+          "then": {
+            "required": ["normalization"],
+            "properties": { "kind": { "const": "file" }, "origin": { "const": "upload" }, "decision": { "const": "approved" } }
+          },
+          "else": { "not": { "required": ["normalization"] } }
+        },
+        {
           "if": { "properties": { "decision": { "const": "approved" } }, "required": ["decision"] },
           "then": {
             "properties": {
               "output_path": { "type": "string", "minLength": 1 },
-              "action": { "enum": ["copied", "expanded"] }
+              "action": { "enum": ["copied", "expanded", "normalized"] }
             },
             "not": { "required": ["reason"] }
           }

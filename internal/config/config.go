@@ -166,12 +166,13 @@ type Limits struct {
 }
 
 type Archives struct {
-	Enabled          bool     `yaml:"enabled"`
-	AllowedFormats   []string `yaml:"allowed_formats"`
-	NestedArchive    string   `yaml:"nested_archive"`
-	EncryptedArchive string   `yaml:"encrypted_archive"`
-	UnsafePath       string   `yaml:"unsafe_path"`
-	MalformedArchive string   `yaml:"malformed_archive"`
+	AllowDOCXMissingImageCRC bool     `yaml:"allow_docx_missing_image_crc"`
+	Enabled                  bool     `yaml:"enabled"`
+	AllowedFormats           []string `yaml:"allowed_formats"`
+	NestedArchive            string   `yaml:"nested_archive"`
+	EncryptedArchive         string   `yaml:"encrypted_archive"`
+	UnsafePath               string   `yaml:"unsafe_path"`
+	MalformedArchive         string   `yaml:"malformed_archive"`
 }
 
 type Malware struct {
@@ -323,6 +324,9 @@ func (c Config) Validate() error {
 	}
 	if err := c.Archives.validate(); err != nil {
 		return err
+	}
+	if c.Archives.AllowDOCXMissingImageCRC && (!c.Malware.Enabled || !c.Malware.Required) {
+		return fmt.Errorf("DOCX CRC normalization requires mandatory malware scanning")
 	}
 	if err := c.Malware.validate(); err != nil {
 		return err
