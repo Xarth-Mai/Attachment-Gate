@@ -396,8 +396,8 @@ func (m Malware) validate() error {
 	if !m.Enabled || !m.Required {
 		return fmt.Errorf("malware scanning must be enabled and required")
 	}
-	if m.MaxDatabaseAge <= 0 || m.MaxDatabaseAge > Duration(72*time.Hour) {
-		return fmt.Errorf("malware.max_database_age must be greater than zero and no more than 72h")
+	if m.MaxDatabaseAge <= 0 || m.MaxDatabaseAge > Duration(360*time.Hour) {
+		return fmt.Errorf("malware.max_database_age must be greater than zero and no more than 360h")
 	}
 	if err := validateUnixSocketURL(m.Socket); err != nil {
 		return fmt.Errorf("malware.socket: %w", err)

@@ -99,6 +99,12 @@ func TestInputFileCeilingAllows1GiB(t *testing.T) {
 	}
 }
 
+func TestParseAllows15DayMalwareDatabaseAge(t *testing.T) {
+	if _, err := Parse([]byte("schema_version: 1\nmalware:\n  max_database_age: 360h\n")); err != nil {
+		t.Fatalf("15-day malware database age was rejected: %v", err)
+	}
+}
+
 func TestValidateRejectsUnsafeConfig(t *testing.T) {
 	tests := map[string]func(*Config){
 		"relative root":                          func(c *Config) { c.Roots.Quarantine = "relative" },
@@ -110,7 +116,7 @@ func TestValidateRejectsUnsafeConfig(t *testing.T) {
 		"socket":                                 func(c *Config) { c.Malware.Socket = "tcp://127.0.0.1:3310" },
 		"malware off":                            func(c *Config) { c.Malware.Enabled, c.Malware.Required = false, false },
 		"normalization without required scanner": func(c *Config) { c.Archives.AllowDOCXMissingImageCRC = true; c.Malware.Required = false },
-		"stale database":                         func(c *Config) { c.Malware.MaxDatabaseAge = Duration(73 * time.Hour) },
+		"stale database":                         func(c *Config) { c.Malware.MaxDatabaseAge = Duration(360*time.Hour + time.Nanosecond) },
 		"file mode":                              func(c *Config) { c.Output.FileMode = 0o640 },
 		"mode mismatch":                          func(c *Config) { c.Output.DirectoryMode = 0o501 },
 		"owner mode":                             func(c *Config) { c.Output.FileMode, c.Output.DirectoryMode = 0o040, 0o050 },
