@@ -182,6 +182,117 @@ func ExtractDOCX(ctx context.Context, zipPath, freshDest string, limits Limits, 
 	return extract(ctx, zipPath, freshDest, limits, maxImagePixels)
 }
 
+// CheckEntryCount bounds the central-directory entry count without running full ZIP preflight.
+func CheckEntryCount(zipPath string, maxEntries int) error {
+	return checkEntryCount(zipPath, maxEntries)
+}
+
+// ValidateOOXML validates DOCX/XLSX/PPTX containers in memory without ordinary ZIP preflight or disk extraction.
+func ValidateOOXML(ctx context.Context, zipPath string, limits Limits, maxImagePixels uint64, allowMissingPNGCRC bool) (Stats, error) {
+	if err := validateLimits(limits); err != nil {
+		return Stats{}, err
+	}
+	if err := contextError(ctx); err != nil {
+		return Stats{}, err
+	}
+	zr, err := openReader(zipPath, limits.MaxEntries)
+	if err != nil {
+		return Stats{}, err
+	}
+	defer zr.Close()
+	if len(zr.File) > limits.MaxEntries {
+		return Stats{}, coded(CodeLimitExceeded, "", errors.New("too many entries"))
+	}
+	var stats Stats
+	stats.Entries = len(zr.File)
+	var declared int64
+	for _, file := range zr.File {
+		if err := contextError(ctx); err != nil {
+			return stats, err
+		}
+		if file.Flags&(1<<0|1<<6|1<<13) != 0 {
+			return stats, coded(CodeEncrypted, file.Name, errors.New("encrypted entry"))
+		}
+		if file.Method != zip.Store && file.Method != zip.Deflate {
+			return stats, coded(CodeUnsupported, file.Name, errors.New("unsupported compression method"))
+		}
+		modeType := file.Mode().Type()
+		if modeType&os.ModeSymlink != 0 {
+			return stats, coded(CodeSymlink, file.Name, errors.New("symlink not allowed"))
+		}
+		if modeType != 0 && modeType != os.ModeDir {
+			return stats, coded(CodeSpecialFile, file.Name, errors.New("special file not allowed"))
+		}
+		isDir := modeType == os.ModeDir || strings.HasSuffix(file.Name, "/")
+		entryName, nonUTF8, nameErr := zipEntryName(file)
+		if nameErr != nil {
+			return stats, coded(CodeUnsafePath, file.Name, nameErr)
+		}
+		if _, pathErr := safeName(entryName, nonUTF8, isDir, limits); pathErr != nil {
+			return stats, pathErr
+		}
+		if isDir {
+			stats.Directories++
+			continue
+		}
+		stats.Files++
+		if file.UncompressedSize64 > uint64(limits.MaxFileBytes) {
+			return stats, coded(CodeLimitExceeded, file.Name, errors.New("declared file size exceeds limit"))
+		}
+		if file.UncompressedSize64 > uint64(limits.MaxDeclaredBytes)-uint64(declared) {
+			return stats, coded(CodeLimitExceeded, file.Name, errors.New("declared total size exceeds limit"))
+		}
+		declared += int64(file.UncompressedSize64)
+		stats.DeclaredBytes = declared
+
+		remaining := limits.MaxTotalBytes - stats.ExtractedBytes
+		allowed := min(limits.MaxFileBytes, remaining)
+		src, openErr := file.Open()
+		if openErr != nil {
+			return stats, classifyZIPError(file.Name, openErr)
+		}
+		checksum := crc32.NewIEEE()
+		needPNGBytes := allowMissingPNGCRC && maxImagePixels > 0 && file.CRC32 == 0 &&
+			file.Method == zip.Store && file.Flags&8 == 0 && file.UncompressedSize64 > 0 && wordPNG(file.Name)
+		var buf bytes.Buffer
+		dst := io.MultiWriter(io.Discard, checksum)
+		if needPNGBytes {
+			dst = io.MultiWriter(&buf, checksum)
+		}
+		n, copyErr := copyAtMost(ctx, dst, src, allowed)
+		srcCloseErr := src.Close()
+		if errors.Is(copyErr, zip.ErrFormat) && file.UncompressedSize64 >= uint64(allowed) && n < allowed {
+			n = allowed
+		}
+		stats.ExtractedBytes += n
+		if file.CRC32 == 0 && (copyErr == nil || errors.Is(copyErr, zip.ErrChecksum)) && srcCloseErr == nil {
+			if needPNGBytes && n == int64(file.UncompressedSize64) && validPNGBytes(buf.Bytes(), maxImagePixels) {
+				stats.MissingImageCRCs = append(stats.MissingImageCRCs, ImageCRC{Name: file.Name, CRC32: checksum.Sum32()})
+			}
+			continue
+		}
+		if copyErr != nil {
+			if errors.Is(copyErr, zip.ErrFormat) && file.UncompressedSize64 >= uint64(allowed) {
+				return stats, coded(CodeLimitExceeded, file.Name, errors.New("actual extracted size exceeds limit"))
+			}
+			if errors.Is(copyErr, zip.ErrChecksum) {
+				return stats, coded(CodeInvalid, file.Name, copyErr)
+			}
+			return stats, classifyZIPError(file.Name, copyErr)
+		}
+		if srcCloseErr != nil {
+			if errors.Is(srcCloseErr, zip.ErrChecksum) {
+				return stats, coded(CodeInvalid, file.Name, srcCloseErr)
+			}
+			return stats, classifyZIPError(file.Name, srcCloseErr)
+		}
+		if file.CRC32 != 0 && checksum.Sum32() != file.CRC32 {
+			return stats, coded(CodeInvalid, file.Name, zip.ErrChecksum)
+		}
+	}
+	return stats, nil
+}
+
 func extract(ctx context.Context, zipPath, freshDest string, limits Limits, maxImagePixels uint64) (_ []string, stats Stats, err error) {
 	if err := validateLimits(limits); err != nil {
 		return nil, Stats{}, err

@@ -2,6 +2,7 @@ package archive
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -21,6 +22,18 @@ type ImageCRC struct {
 var wordPNGName = regexp.MustCompile(`(?i)^word/media/[^/]+\.png$`)
 
 func wordPNG(name string) bool { return wordPNGName.MatchString(name) }
+
+func validPNGBytes(data []byte, maxPixels uint64) bool {
+	if maxPixels == 0 {
+		return false
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || uint64(cfg.Width) > maxPixels/uint64(cfg.Height) {
+		return false
+	}
+	_, err = png.Decode(bytes.NewReader(data))
+	return err == nil
+}
 
 func validPNG(path string, maxPixels uint64) bool {
 	f, err := os.Open(path)

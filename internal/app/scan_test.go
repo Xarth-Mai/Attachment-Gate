@@ -92,7 +92,7 @@ func TestScanPublishesPartialManifest(t *testing.T) {
 			reasons[file.Reason.Code] = true
 		}
 	}
-	if !reasons["archive_checksum_error"] || !reasons["executable_not_allowed"] || !reasons["symlink_not_allowed"] {
+	if !reasons["archive_invalid"] || !reasons["executable_not_allowed"] || !reasons["symlink_not_allowed"] {
 		t.Fatalf("missing rejections: %v", reasons)
 	}
 	foundNestedWarning := false

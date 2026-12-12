@@ -136,7 +136,7 @@ func (d Detector) classify(ctx context.Context, filePath string, result Result) 
 		if limits.MaxEntries == 0 {
 			limits = securezip.DefaultLimits()
 		}
-		if _, err := securezip.Preflight(ctx, filePath, limits); err != nil {
+		if err := securezip.CheckEntryCount(filePath, limits.MaxEntries); err != nil {
 			return result, err
 		}
 		if err := ctx.Err(); err != nil {
@@ -279,7 +279,7 @@ func inspectZIP(ctx context.Context, filePath string) (Type, error) {
 		case strings.HasPrefix(name, "Payload/") && strings.Contains(name, ".app/"):
 			appleApp = true
 		}
-		if name != "[Content_Types].xml" {
+		if !strings.EqualFold(name, "[Content_Types].xml") {
 			continue
 		}
 		if entry.FileInfo().IsDir() {

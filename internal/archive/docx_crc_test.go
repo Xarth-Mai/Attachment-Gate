@@ -95,3 +95,92 @@ func TestDOCXMissingImageCRC(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateOOXMLLightweight(t *testing.T) {
+	t.Run("accepts_zero_crc_jpeg_and_high_compression_xml", func(t *testing.T) {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		w, err := zw.Create("word/document.xml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(bytes.Repeat([]byte("<w:p><w:r><w:t>ok</w:t></w:r></w:p>"), 2000)); err != nil {
+			t.Fatal(err)
+		}
+		imgBody := []byte("\xff\xd8\xff\xe0jpegdata")
+		img, err := zw.CreateRaw(&zip.FileHeader{
+			Name:               "word/media/photo.jpg",
+			Method:             zip.Store,
+			CRC32:              0,
+			CompressedSize64:   uint64(len(imgBody)),
+			UncompressedSize64: uint64(len(imgBody)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := img.Write(imgBody); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "ok.docx")
+		if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ValidateOOXML(context.Background(), path, DefaultLimits(), 40_000_000, true); err != nil {
+			t.Fatalf("ValidateOOXML rejected valid OOXML: %v", err)
+		}
+	})
+
+	t.Run("rejects_corrupt_nonzero_crc_as_invalid", func(t *testing.T) {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		w, err := zw.Create("word/document.xml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte("<w:document/>")); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		raw := buf.Bytes()
+		// Corrupt the first byte of central/local CRC to a non-zero wrong value
+		idx := bytes.Index(raw, []byte("PK\x01\x02"))
+		if idx < 0 {
+			t.Fatal("missing central header")
+		}
+		raw[idx+16] ^= 0xff
+		path := filepath.Join(t.TempDir(), "corrupt.docx")
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ValidateOOXML(context.Background(), path, DefaultLimits(), 40_000_000, true); ErrorCode(err) != CodeInvalid {
+			t.Fatalf("expected CodeInvalid, got %v", err)
+		}
+	})
+
+	t.Run("rejects_unsafe_path", func(t *testing.T) {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		w, err := zw.Create("../evil.xml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "traversal.docx")
+		if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ValidateOOXML(context.Background(), path, DefaultLimits(), 40_000_000, true); ErrorCode(err) != CodeUnsafePath {
+			t.Fatalf("expected CodeUnsafePath, got %v", err)
+		}
+	})
+}

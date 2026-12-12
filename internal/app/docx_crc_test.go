@@ -71,7 +71,7 @@ func TestDOCXCRCNormalizationIsOptInAndRescanned(t *testing.T) {
 			}
 			original := missingCRCWord(t, needle)
 			writeTestBatch(t, input, "crc", []testUpload{{ID: "source", Blob: "blob", Name: "source.docx", Data: original}})
-			socket := startFakeClamdServer(t, &fakeClamd{needle: needle, inspectArchives: true, archiveOnly: true})
+			socket := startFakeClamdServer(t, &fakeClamd{needle: needle})
 			setting := "false"
 			if tc.enabled {
 				setting = "true"
@@ -94,13 +94,15 @@ func TestDOCXCRCNormalizationIsOptInAndRescanned(t *testing.T) {
 				t.Fatal(err)
 			}
 			file := got.Files[0]
-			if !tc.enabled || tc.malware {
-				want := "archive_checksum_error"
-				if tc.malware {
-					want = "malware_found"
-				}
-				if file.Decision != "rejected" || file.Reason.Code != want {
+			if tc.malware {
+				if file.Decision != "rejected" || file.Reason.Code != "malware_found" {
 					t.Fatalf("unexpected rejection: %+v", file)
+				}
+				return
+			}
+			if !tc.enabled {
+				if file.Decision != "approved" || file.Action != "copied" {
+					t.Fatalf("expected unpatched OOXML approval: %+v", file)
 				}
 				return
 			}
